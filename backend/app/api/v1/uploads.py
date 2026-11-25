@@ -128,7 +128,19 @@ async def upload_product_images(
 
         file_name = f"{uuid4().hex}.{sniffed}"
         file_path = product_dir / file_name
-        file_path.write_bytes(payload)
+        # K4: Disk yazma hatası yönetimi — disk doluysa veya izin hatası varsa
+        # açıklayıcı hata dön; yarım işlem bırakma.
+        try:
+            file_path.write_bytes(payload)
+        except OSError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=(
+                    f"{index + 1}. dosya kaydedilemedi. "
+                    "Sunucu depolama alanı dolu veya yazma izni yok. "
+                    "Lütfen yöneticiyle iletişime geçin."
+                ),
+            ) from exc
 
         uploaded.append(
             {
