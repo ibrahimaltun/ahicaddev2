@@ -9,7 +9,8 @@ import { Field, Input } from "@/components/ui/form";
 import { Notice } from "@/components/ui/notice";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { useI18n } from "@/features/i18n/LocaleProvider";
-import { changePassword, sendVerificationEmail } from "@/features/auth/api";
+import { changePassword } from "@/features/auth/api";
+// import { sendVerificationEmail } from "@/features/auth/api"; // Simdilik e-posta dogrulamasi yoruma alindi
 import { getMySellerApplications } from "@/features/seller-applications/api";
 import type { SellerApplication } from "@/features/seller-applications/types";
 
@@ -25,9 +26,10 @@ export default function AccountPage() {
         null,
     );
 
-    const [verificationSent, setVerificationSent] = useState(false);
-    const [verificationSending, setVerificationSending] = useState(false);
-    const [verificationError, setVerificationError] = useState("");
+    // Simdilik e-posta dogrulamasi yoruma alindi
+    // const [verificationSent, setVerificationSent] = useState(false);
+    // const [verificationSending, setVerificationSending] = useState(false);
+    // const [verificationError, setVerificationError] = useState("");
 
     const [currentPassword, setCurrentPassword] = useState("");
     const [newPassword, setNewPassword] = useState("");
@@ -76,23 +78,24 @@ export default function AccountPage() {
         }
     }
 
-    async function handleResendVerification() {
-        setVerificationError("");
-        setVerificationSending(true);
-
-        try {
-            await sendVerificationEmail();
-            setVerificationSent(true);
-        } catch (sendError) {
-            setVerificationError(
-                sendError instanceof Error
-                    ? sendError.message
-                    : t("auth.resendVerificationError"),
-            );
-        } finally {
-            setVerificationSending(false);
-        }
-    }
+    // Simdilik e-posta dogrulamasi yoruma alindi
+    // async function handleResendVerification() {
+    //     setVerificationError("");
+    //     setVerificationSending(true);
+    //
+    //     try {
+    //         await sendVerificationEmail();
+    //         setVerificationSent(true);
+    //     } catch (sendError) {
+    //         setVerificationError(
+    //             sendError instanceof Error
+    //                 ? sendError.message
+    //                 : t("auth.resendVerificationError"),
+    //         );
+    //     } finally {
+    //         setVerificationSending(false);
+    //     }
+    // }
 
     useEffect(() => {
         if (!isAuthenticated) {
@@ -198,6 +201,7 @@ export default function AccountPage() {
                     </div>
                 </section>
 
+                {/* Simdilik e-posta dogrulamasi yoruma alindi
                 <div className="mt-8 rounded-2xl border border-border bg-surface p-6">
                     <div className="flex items-center gap-3">
                         <span className="text-sm font-medium text-foreground-muted">
@@ -239,6 +243,7 @@ export default function AccountPage() {
                         </div>
                     ) : null}
                 </div>
+                */}
 
                 <div className="mt-10 grid gap-4 sm:grid-cols-2">
                     <Link

@@ -26,7 +26,7 @@ from app.schemas.auth import (
     RegisterRequest,
     ResetPasswordRequest,
     UserResponse,
-    VerifyEmailRequest,
+    # VerifyEmailRequest,  # Simdilik e-posta dogrulamasi yoruma alindi
 )
 from app.services.email import email_service
 
@@ -43,8 +43,8 @@ RATE_LIMIT_REGISTER_PER_MINUTE = 5
 RATE_LIMIT_FORGOT_IP_PER_MINUTE = 5
 RATE_LIMIT_FORGOT_EMAIL_PER_MINUTE = 3
 RATE_LIMIT_RESET_PER_MINUTE = 5
-RATE_LIMIT_VERIFY_PER_MINUTE = 10
-RATE_LIMIT_SEND_VERIFICATION_PER_MINUTE = 5
+# RATE_LIMIT_VERIFY_PER_MINUTE = 10  # Simdilik e-posta dogrulamasi yoruma alindi
+# RATE_LIMIT_SEND_VERIFICATION_PER_MINUTE = 5
 RATE_LIMIT_REFRESH_PER_MINUTE = 30
 RATE_LIMIT_CHANGE_PASSWORD_PER_MINUTE = 5
 
@@ -86,20 +86,21 @@ def _issue_token(user: User, purpose: str) -> str:
     return token
 
 
-def _send_verification_email(user: User, token: str) -> None:
-    """Kullaniciya 6 haneli OTP dogrulama kodunu e-posta olarak gonderir."""
-    email_service.send(
-        to=user.email,
-        subject="Ahicadde - E-posta doğrulama kodunuz",
-        body=(
-            f"Merhaba {user.first_name},\n\n"
-            "Ahicadde hesabınızı doğrulamak için aşağıdaki 6 haneli kodu kullanın "
-            f"({settings.email_verification_expire_hours} saat geçerli):\n\n"
-            f"    {token}\n\n"
-            "Bu kodu kayıt sayfasındaki 'Doğrulama Kodu' alanına girin.\n\n"
-            "Bu isteği siz yapmadıysanız bu e-postayı yok sayabilirsiniz."
-        ),
-    )
+# Simdilik e-posta dogrulamasi yoruma alindi
+# def _send_verification_email(user: User, token: str) -> None:
+#     """Kullaniciya 6 haneli OTP dogrulama kodunu e-posta olarak gonderir."""
+#     email_service.send(
+#         to=user.email,
+#         subject="Ahicadde - E-posta doğrulama kodunuz",
+#         body=(
+#             f"Merhaba {user.first_name},\n\n"
+#             "Ahicadde hesabınızı doğrulamak için aşağıdaki 6 haneli kodu kullanın "
+#             f"({settings.email_verification_expire_hours} saat geçerli):\n\n"
+#             f"    {token}\n\n"
+#             "Bu kodu kayıt sayfasındaki 'Doğrulama Kodu' alanına girin.\n\n"
+#             "Bu isteği siz yapmadıysanız bu e-postayı yok sayabilirsiniz."
+#         ),
+#     )
 
 
 def _set_session_cookies(response: Response, access_token: str) -> None:
@@ -207,14 +208,15 @@ def register(
     db.commit()
     db.refresh(user)
 
-    # Dogrulama e-postasi gonderimi kayit basarisini bozmasin; token yine de
-    # DB'de olusur, kullanici hesabim sayfasindan yeniden isteyebilir.
-    try:
-        token = _issue_token(user, "verification")
-        db.commit()
-        _send_verification_email(user, token)
-    except Exception:
-        logger.exception("Dogrulama e-postasi gonderilemedi (kayit: %s)", email)
+    # Simdilik e-posta dogrulamasi yoruma alindi
+    # # Dogrulama e-postasi gonderimi kayit basarisini bozmasin; token yine de
+    # # DB'de olusur, kullanici hesabim sayfasindan yeniden isteyebilir.
+    # try:
+    #     token = _issue_token(user, "verification")
+    #     db.commit()
+    #     _send_verification_email(user, token)
+    # except Exception:
+    #     logger.exception("Dogrulama e-postasi gonderilemedi (kayit: %s)", email)
 
     return user
 
@@ -595,75 +597,76 @@ def reset_password(
     }
 
 
-@router.post(
-    "/verify-email",
-    response_model=MessageResponse,
-    dependencies=[
-        Depends(
-            rate_limit(
-                scope="verify-email",
-                limit=RATE_LIMIT_VERIFY_PER_MINUTE,
-                window_seconds=60,
-            ),
-        ),
-    ],
-)
-def verify_email(
-    data: VerifyEmailRequest,
-    db: Session = Depends(get_db),
-):
-    hashed = _hash_token(data.token)
-
-    user = db.scalar(
-        select(User).where(
-            User.verification_token == hashed,
-            User.verification_token_expires > datetime.utcnow(),
-        ),
-    )
-
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Doğrulama bağlantısı geçersiz veya süresi dolmuş.",
-        )
-
-    user.is_verified = True
-    user.verification_token = None
-    user.verification_token_expires = None
-    db.commit()
-
-    return {
-        "message": "E-posta adresiniz doğrulandı. Artık tüm özellikleri kullanabilirsiniz.",
-    }
-
-
-@router.post(
-    "/send-verification",
-    response_model=MessageResponse,
-    dependencies=[
-        Depends(
-            rate_limit(
-                scope="send-verification",
-                limit=RATE_LIMIT_SEND_VERIFICATION_PER_MINUTE,
-                window_seconds=60,
-            ),
-        ),
-    ],
-)
-def send_verification(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    if current_user.is_verified:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="E-posta adresiniz zaten doğrulanmış.",
-        )
-
-    token = _issue_token(current_user, "verification")
-    db.commit()
-    _send_verification_email(current_user, token)
-
-    return {
-        "message": "Doğrulama e-postası gönderildi. E-postanızı kontrol edin.",
-    }
+# Simdilik e-posta dogrulamasi yoruma alindi
+# @router.post(
+#     "/verify-email",
+#     response_model=MessageResponse,
+#     dependencies=[
+#         Depends(
+#             rate_limit(
+#                 scope="verify-email",
+#                 limit=RATE_LIMIT_VERIFY_PER_MINUTE,
+#                 window_seconds=60,
+#             ),
+#         ),
+#     ],
+# )
+# def verify_email(
+#     data: VerifyEmailRequest,
+#     db: Session = Depends(get_db),
+# ):
+#     hashed = _hash_token(data.token)
+#
+#     user = db.scalar(
+#         select(User).where(
+#             User.verification_token == hashed,
+#             User.verification_token_expires > datetime.utcnow(),
+#         ),
+#     )
+#
+#     if user is None:
+#         raise HTTPException(
+#             status_code=status.HTTP_400_BAD_REQUEST,
+#             detail="Doğrulama bağlantısı geçersiz veya süresi dolmuş.",
+#         )
+#
+#     user.is_verified = True
+#     user.verification_token = None
+#     user.verification_token_expires = None
+#     db.commit()
+#
+#     return {
+#         "message": "E-posta adresiniz doğrulandı. Artık tüm özellikleri kullanabilirsiniz.",
+#     }
+#
+#
+# @router.post(
+#     "/send-verification",
+#     response_model=MessageResponse,
+#     dependencies=[
+#         Depends(
+#             rate_limit(
+#                 scope="send-verification",
+#                 limit=RATE_LIMIT_SEND_VERIFICATION_PER_MINUTE,
+#                 window_seconds=60,
+#             ),
+#         ),
+#     ],
+# )
+# def send_verification(
+#     current_user: User = Depends(get_current_user),
+#     db: Session = Depends(get_db),
+# ):
+#     if current_user.is_verified:
+#         raise HTTPException(
+#             status_code=status.HTTP_400_BAD_REQUEST,
+#             detail="E-posta adresiniz zaten doğrulanmış.",
+#         )
+#
+#     token = _issue_token(current_user, "verification")
+#     db.commit()
+#     _send_verification_email(current_user, token)
+#
+#     return {
+#         "message": "Doğrulama e-postası gönderildi. E-postanızı kontrol edin.",
+#     }

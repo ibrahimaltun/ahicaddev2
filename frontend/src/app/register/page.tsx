@@ -7,15 +7,17 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { Notice } from "@/components/ui/notice";
-import { register, verifyEmail } from "@/features/auth/api";
+import { register } from "@/features/auth/api";
+// import { verifyEmail } from "@/features/auth/api"; // Simdilik e-posta dogrulamasi yoruma alindi
 import { useI18n } from "@/features/i18n/LocaleProvider";
 
 export default function RegisterPage() {
     const router = useRouter();
     const { t } = useI18n();
 
-    const [step, setStep] = useState<"register" | "verify">("register");
-    const [registeredEmail, setRegisteredEmail] = useState("");
+    // Simdilik e-posta dogrulamasi yoruma alindi
+    // const [step, setStep] = useState<"register" | "verify">("register");
+    // const [registeredEmail, setRegisteredEmail] = useState("");
 
     const [form, setForm] = useState({
         first_name: "",
@@ -24,7 +26,7 @@ export default function RegisterPage() {
         password: "",
     });
 
-    const [otp, setOtp] = useState("");
+    // const [otp, setOtp] = useState("");
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [loading, setLoading] = useState(false);
@@ -50,9 +52,15 @@ export default function RegisterPage() {
 
         try {
             await register(form);
-            setRegisteredEmail(form.email);
-            setSuccess(t("auth.registerSuccessOtp"));
-            setStep("verify");
+            // Simdilik e-posta dogrulamasi yoruma alindi
+            // setRegisteredEmail(form.email);
+            // setSuccess(t("auth.registerSuccessOtp"));
+            // setStep("verify");
+            setSuccess(t("auth.registerSuccess"));
+
+            setTimeout(() => {
+                router.push("/login");
+            }, 1200);
         } catch (submitError) {
             setError(
                 submitError instanceof Error
@@ -64,38 +72,39 @@ export default function RegisterPage() {
         }
     }
 
-    async function handleVerify(
-        event: FormEvent<HTMLFormElement>,
-    ) {
-        event.preventDefault();
-
-        setError("");
-        setSuccess("");
-        setLoading(true);
-
-        try {
-            await verifyEmail({ token: otp.trim() });
-            setSuccess(t("auth.otpVerifySuccess"));
-
-            setTimeout(() => {
-                router.push("/login");
-            }, 1500);
-        } catch (submitError) {
-            setError(
-                submitError instanceof Error
-                    ? submitError.message
-                    : t("auth.otpVerifyError"),
-            );
-        } finally {
-            setLoading(false);
-        }
-    }
+    // Simdilik e-posta dogrulamasi yoruma alindi
+    // async function handleVerify(
+    //     event: FormEvent<HTMLFormElement>,
+    // ) {
+    //     event.preventDefault();
+    //
+    //     setError("");
+    //     setSuccess("");
+    //     setLoading(true);
+    //
+    //     try {
+    //         await verifyEmail({ token: otp.trim() });
+    //         setSuccess(t("auth.otpVerifySuccess"));
+    //
+    //         setTimeout(() => {
+    //             router.push("/login");
+    //         }, 1500);
+    //     } catch (submitError) {
+    //         setError(
+    //             submitError instanceof Error
+    //                 ? submitError.message
+    //                 : t("auth.otpVerifyError"),
+    //         );
+    //     } finally {
+    //         setLoading(false);
+    //     }
+    // }
 
     return (
         <main className="min-h-screen bg-background">
             <section className="mx-auto flex max-w-md px-6 py-16">
                 <div className="w-full rounded-2xl border border-border bg-surface p-8 shadow-sm">
-                    {step === "register" ? (
+                    {/* {step === "register" ? ( */}
                         <>
                             <h1 className="text-3xl font-semibold tracking-tight">
                                 {t("auth.registerTitle")}
@@ -202,7 +211,7 @@ export default function RegisterPage() {
                                 </a>
                             </p>
                         </>
-                    ) : (
+                    {/* ) : (
                         <>
                             <h1 className="text-3xl font-semibold tracking-tight">
                                 {t("auth.otpTitle")}
@@ -264,7 +273,7 @@ export default function RegisterPage() {
                                 </a>
                             </p>
                         </>
-                    )}
+                    )} */}
                 </div>
             </section>
         </main>
