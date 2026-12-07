@@ -16,6 +16,7 @@ from app.schemas.product import (
     ProductCreate,
     ProductResponse,
 )
+from app.services.category_catalog import resolve_customer_category
 from app.services.search_text import (
     build_search_text,
     escape_like,
@@ -131,7 +132,7 @@ def _validate_image_url(image_url: str) -> str:
 def _validate_customer_product(
     db: Session,
     data: CustomerProductCreate,
-) -> CustomerProductCreate:
+) -> tuple[CustomerProductCreate, Category]:
     """Baslangic seviyesi urun girisi kontrolleri; hatayi Turkce dondurur."""
     name = data.name.strip()
     description = data.description.strip()
@@ -160,7 +161,13 @@ def _validate_customer_product(
             detail=f"Stok adedi 0 ile {MAX_STOCK} arasında olmalıdır",
         )
 
-    if db.get(Category, data.category_id) is None:
+    category = resolve_customer_category(
+        db,
+        category_id=data.category_id,
+        category_slug=data.category_slug,
+    )
+
+    if category is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Geçersiz kategori",
@@ -170,7 +177,7 @@ def _validate_customer_product(
     image_urls = data.image_urls
 
     if image_url is None and not image_urls:
-        return data
+        return data, category
 
     # Eski tek gorsel alanini listeyle birlestir; toplam 5 ile sinirli.
     all_urls = ([image_url] if image_url else []) + image_urls
@@ -190,7 +197,7 @@ def _validate_customer_product(
     data.image_url = _validate_image_url(all_urls[0])
     data.image_urls = [_validate_image_url(url) for url in all_urls[1:]]
 
-    return data
+    return data, category
 
 
 @router.post(
@@ -273,7 +280,7 @@ def create_customer_product(
             detail="Admin kullanıcılar ürün girişini /products ucuyla yapmalıdır",
         )
 
-    data = _validate_customer_product(db, data)
+    data, category = _validate_customer_product(db, data)
 
     pending_count = db.scalar(
         select(func.count(Product.id)).where(
@@ -291,15 +298,13 @@ def create_customer_product(
             ),
         )
 
-    category = db.get(Category, data.category_id)
-
     product = Product(
         name=data.name.strip(),
         slug=_unique_slug(db, data.name.strip()),
         description=data.description.strip(),
         price=data.price,
         stock=data.stock,
-        category_id=data.category_id,
+        category_id=category.id,
         status=Product.STATUS_PENDING,
         owner_user_id=current_user.id,
         submitted_at=_utc_now(),
@@ -308,7 +313,7 @@ def create_customer_product(
         search_text=build_search_text(
             data.name,
             data.description,
-            category.name if category else None,
+            category.name,
         ),
     )
 

@@ -93,6 +93,24 @@ class TestCustomerProductSubmissions:
         # Var olmayan kategori (is mantigi -> 400)
         assert _submit(customer, 999999).status_code == 400
 
+        # Var olmayan slug (is mantigi -> 400)
+        assert (
+            customer.post(
+                f"{API}/products/submissions",
+                json={**VALID_PRODUCT, "category_id": None, "category_slug": "olmayan-slug"},
+            ).status_code
+            == 400
+        )
+
+        # Kategori bilgisi hic verilmezse (schema -> 422)
+        assert (
+            customer.post(
+                f"{API}/products/submissions",
+                json={**VALID_PRODUCT, "category_id": None},
+            ).status_code
+            == 422
+        )
+
         # Gecersiz gorsel baglantisi (is mantigi -> 400)
         assert _submit(customer, category["id"], image_url="not-a-url").status_code == 400
 
@@ -275,6 +293,30 @@ class TestCustomerProductSubmissions:
 
         detail = admin.get(f"{API}/products/admin-urunu")
         assert detail.status_code == 200
+
+    def test_submission_with_default_category_slug_auto_provisions_category(self, customer):
+        """Seed/migration calismamis bos DB'de bile yerlesik kategori slug'i ile urun eklenir."""
+        payload = {
+            **VALID_PRODUCT,
+            "category_id": None,
+            "category_slug": "buket-cicekler",
+        }
+
+        first = customer.post(f"{API}/products/submissions", json=payload)
+        assert first.status_code == 201
+        first_category_id = first.json()["category_id"]
+        assert first_category_id is not None
+
+        # Ikinci gonderim ayni kategoriyi tekrar kullanir (duplikasyon yok).
+        second = customer.post(
+            f"{API}/products/submissions",
+            json={**payload, "name": "Mevsim Çiçek Buketi"},
+        )
+        assert second.status_code == 201
+        assert second.json()["category_id"] == first_category_id
+
+        categories = customer.get(f"{API}/categories").json()
+        assert [c["slug"] for c in categories] == ["buket-cicekler"]
 
 
 class TestPurchasableProductGuards:

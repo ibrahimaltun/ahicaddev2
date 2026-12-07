@@ -10,7 +10,8 @@ export interface CustomerProductPayload {
     description: string;
     price: number;
     stock: number;
-    category_id: number;
+    category_id?: number;
+    category_slug?: string;
     image_url?: string | null;
     /** Yüklenen gorsellerin sunucu URL'leri (/api/v1/media/...); en fazla 5. */
     image_urls?: string[];

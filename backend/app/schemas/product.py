@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ProductImageResponse(BaseModel):
@@ -38,7 +38,8 @@ class CustomerProductCreate(BaseModel):
     description: str = Field(min_length=10, max_length=5000)
     price: Decimal = Field(gt=0, le=Decimal("10000000"))
     stock: int = Field(default=0, ge=0, le=1000000)
-    category_id: int = Field(gt=0)
+    category_id: int | None = Field(default=None, gt=0)
+    category_slug: str | None = Field(default=None, min_length=1, max_length=255)
     # Gorseller: yukleme endpoint'i (/uploads) dosyayi sunucuya kaydeder ve
     # /api/v1/media/... URL'si dondurur; form bu URL'leri gonderir.
     # Eski tek gorsel alanina (image_url) geri uyumluluk korunur.
@@ -47,6 +48,15 @@ class CustomerProductCreate(BaseModel):
         default_factory=list,
         max_length=5,
     )
+
+    @model_validator(mode="after")
+    def _require_category_reference(self) -> "CustomerProductCreate":
+        if self.category_id is None and (
+            self.category_slug is None or not self.category_slug.strip()
+        ):
+            raise ValueError("Kategori seçimi zorunludur")
+
+        return self
 
     @field_validator("image_urls")
     @classmethod

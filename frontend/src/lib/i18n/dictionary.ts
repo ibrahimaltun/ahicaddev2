@@ -131,6 +131,9 @@ export const tr = {
         categoryStage2Placeholder:
             "Devam etmek için önce bir ana kategori seçin.",
         categoryGroupCicekBitki: "Çiçek & Bitki",
+        categoryGroupOther: "Diğer Kategoriler",
+        categoryGroupOtherHelp: "Sistemde tanımlı diğer ürün kategorileri.",
+        categoryOtherItemDesc: "Bu kategorideki ürününüzü vitrine ekleyin.",
         catElYapimiYapayCicekler: "El Yapımı Yapay Çiçekler",
         catElYapimiYapayCiceklerDesc:
             "Evde el emeğiyle hazırlanan örgü (amigurumi), saten kurdele, keçe, kağıt ve tel tasarım çiçekler.",
@@ -859,6 +862,9 @@ export const en: Dictionary = {
         categoryStage2Placeholder:
             "Select a main category first to continue.",
         categoryGroupCicekBitki: "Flowers & Plants",
+        categoryGroupOther: "Other Categories",
+        categoryGroupOtherHelp: "Additional product categories defined in the store.",
+        categoryOtherItemDesc: "List your product under this category.",
         catElYapimiYapayCicekler: "Handmade Artificial Flowers",
         catElYapimiYapayCiceklerDesc:
             "Hand-knitted (amigurumi), satin ribbon, felt, paper and wire design flowers prepared at home.",

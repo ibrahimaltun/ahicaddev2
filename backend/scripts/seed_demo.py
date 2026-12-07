@@ -25,6 +25,9 @@ from app.db.session import SessionLocal  # noqa: E402
 from app.models.category import Category  # noqa: E402
 from app.models.product import Product  # noqa: E402
 from app.models.product_image import ProductImage  # noqa: E402
+from app.services.category_catalog import (  # noqa: E402
+    DEFAULT_PRODUCT_CATEGORIES,
+)
 from app.services.search_text import build_search_text  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -33,12 +36,7 @@ from app.services.search_text import build_search_text  # noqa: E402
 
 # Cicek & Bitki ana kategorisinin alt kategorileri (urun girisi formunun
 # 2 asamali kategori secimindeki 2. asama secenekleri).
-CICEK_BITKI_CATEGORIES: list[tuple[str, str]] = [
-    ("El Yapımı Yapay Çiçekler", "el-yapimi-yapay-cicekler"),
-    ("Buket Çiçekler", "buket-cicekler"),
-    ("Saksı Bitkileri", "saksi-bitkileri"),
-    ("Çelenk & Özel Gün", "celenk-ozel-gun"),
-]
+CICEK_BITKI_CATEGORIES: list[tuple[str, str]] = list(DEFAULT_PRODUCT_CATEGORIES)
 
 CATEGORIES: list[tuple[str, str]] = [
     ("El Sanatları", "el-sanatlari"),

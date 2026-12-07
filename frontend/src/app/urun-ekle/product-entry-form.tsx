@@ -7,32 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { useI18n } from "@/features/i18n/LocaleProvider";
-import { apiFetch } from "@/lib/api/client";
-import type { TranslationKey } from "@/lib/i18n/dictionary";
 import {
     createCustomerProduct,
     uploadProductImages,
 } from "@/features/products/client-api";
+import { apiFetch } from "@/lib/api/client";
 
-interface Category {
-    id: number;
-    name: string;
-    slug: string;
-}
-
-interface CategoryOption {
-    /** /categories listesindeki kategori slug'i; gonderimde id'ye eslenir. */
-    slug: string;
-    nameKey: TranslationKey;
-    descriptionKey: TranslationKey;
-}
-
-interface CategoryGroup {
-    slug: string;
-    labelKey: TranslationKey;
-    helpKey: TranslationKey;
-    options: CategoryOption[];
-}
+import {
+    buildCategoryGroups,
+    type CategoryRecord,
+    type ResolvedCategoryGroup,
+    type ResolvedCategoryOption,
+} from "./category-config";
 
 interface SubmittedProduct {
     name: string;
@@ -46,48 +32,6 @@ interface ImagePreview {
     url: string;
 }
 
-const MAX_PRICE = 10000000;
-const MAX_STOCK = 1000000;
-
-// Urun gorselleri: sunucuya (/uploads) yuklenir, DB'ye URL kaydedilir.
-const MAX_IMAGES = 5;
-const MAX_IMAGE_SIZE_MB = 5;
-
-/**
- * 2 asamali kategori secimi:
- * 1. asama -> ana kategori (grup), 2. asama -> aciklamali alt kategori.
- * Yeni ana kategoriler bu listeye eklenerek genisletilir.
- */
-const CATEGORY_GROUPS: CategoryGroup[] = [
-    {
-        slug: "cicek-bitki",
-        labelKey: "addProduct.categoryGroupCicekBitki",
-        helpKey: "addProduct.categoryStage1Help",
-        options: [
-            {
-                slug: "el-yapimi-yapay-cicekler",
-                nameKey: "addProduct.catElYapimiYapayCicekler",
-                descriptionKey: "addProduct.catElYapimiYapayCiceklerDesc",
-            },
-            {
-                slug: "buket-cicekler",
-                nameKey: "addProduct.catBuketCicekler",
-                descriptionKey: "addProduct.catBuketCiceklerDesc",
-            },
-            {
-                slug: "saksi-bitkileri",
-                nameKey: "addProduct.catSaksiBitkileri",
-                descriptionKey: "addProduct.catSaksiBitkileriDesc",
-            },
-            {
-                slug: "celenk-ozel-gun",
-                nameKey: "addProduct.catCelenkOzelGun",
-                descriptionKey: "addProduct.catCelenkOzelGunDesc",
-            },
-        ],
-    },
-];
-
 interface FieldErrors {
     name?: string;
     description?: string;
@@ -95,20 +39,26 @@ interface FieldErrors {
     stock?: string;
     categoryGroup?: string;
     categoryItem?: string;
-    images?: string;
 }
 
-function fieldErrorClasses(hasError: boolean) {
-    return hasError
-        ? "border-danger-solid focus:border-danger-solid"
-        : "";
+const MAX_PRICE = 10000000;
+const MAX_STOCK = 1000000;
+const MAX_IMAGES = 5;
+const MAX_IMAGE_SIZE_MB = 5;
+
+function fieldErrorClasses(hasError: boolean): string {
+    return hasError ? "border-danger-solid focus:border-danger-solid" : "";
+}
+
+function parsePrice(raw: string): number {
+    return Number(raw.replace(",", "."));
 }
 
 export function ProductEntryForm() {
     const { t } = useI18n();
     const { user, loading, isAuthenticated } = useAuth();
 
-    const [categories, setCategories] = useState<Category[]>([]);
+    const [categories, setCategories] = useState<CategoryRecord[]>([]);
 
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
@@ -127,7 +77,6 @@ export function ProductEntryForm() {
 
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    // Kategoriler: form acildiginda bir kez cekilir.
     useEffect(() => {
         if (!isAuthenticated) {
             return;
@@ -137,12 +86,13 @@ export function ProductEntryForm() {
 
         (async () => {
             try {
-                const data = await apiFetch<Category[]>("/categories");
+                const data = await apiFetch<CategoryRecord[]>("/categories");
+
                 if (!cancelled) {
                     setCategories(data);
                 }
             } catch {
-                // Kategori listesi bos kalabilir; gonderimde sunucu da dogrular.
+                // DB kategorileri yuklenemese de yerlesik kategoriler slug ile gonderilir.
             }
         })();
 
@@ -151,8 +101,24 @@ export function ProductEntryForm() {
         };
     }, [isAuthenticated]);
 
-    // Onizlemeler: dosya listesi degistiginde yeniden uretilir; eski
-    // object URL'ler cleanup'ta geri verilir (bellek sizintisi olmasin).
+    const categoryGroups = useMemo<ResolvedCategoryGroup[]>(
+        () => buildCategoryGroups(categories, t),
+        [categories, t],
+    );
+
+    const selectedGroup = useMemo<ResolvedCategoryGroup | undefined>(
+        () => categoryGroups.find((group) => group.slug === categoryGroupSlug),
+        [categoryGroups, categoryGroupSlug],
+    );
+
+    const selectedOption = useMemo<ResolvedCategoryOption | undefined>(
+        () =>
+            selectedGroup?.options.find(
+                (option) => option.slug === categorySlug,
+            ),
+        [selectedGroup, categorySlug],
+    );
+
     const imagePreviews = useMemo<ImagePreview[]>(
         () => imageFiles.map((file) => ({ file, url: URL.createObjectURL(file) })),
         [imageFiles],
@@ -166,21 +132,30 @@ export function ProductEntryForm() {
         };
     }, [imagePreviews]);
 
+    function clearError(field: keyof FieldErrors) {
+        setErrors((current) => {
+            if (!current[field]) {
+                return current;
+            }
+
+            const next = { ...current };
+            delete next[field];
+            return next;
+        });
+    }
+
     function validate(): FieldErrors {
         const nextErrors: FieldErrors = {};
 
-        const trimmedName = name.trim();
-        const trimmedDescription = description.trim();
-
-        if (trimmedName.length < 3) {
+        if (name.trim().length < 3) {
             nextErrors.name = t("addProduct.errName");
         }
 
-        if (trimmedDescription.length < 10) {
+        if (description.trim().length < 10) {
             nextErrors.description = t("addProduct.errDescription");
         }
 
-        const priceValue = Number(price.replace(",", "."));
+        const priceValue = parsePrice(price);
 
         if (
             price.trim() === "" ||
@@ -204,9 +179,7 @@ export function ProductEntryForm() {
 
         if (categoryGroupSlug === "") {
             nextErrors.categoryGroup = t("addProduct.errCategoryGroup");
-        }
-
-        if (categoryGroupSlug !== "" && categorySlug === "") {
+        } else if (!selectedOption) {
             nextErrors.categoryItem = t("addProduct.errCategoryItem");
         }
 
@@ -215,15 +188,18 @@ export function ProductEntryForm() {
 
     function handleGroupChange(nextGroupSlug: string) {
         setCategoryGroupSlug(nextGroupSlug);
-
-        // Ana kategori degisince 2. asama secimi sifirlanir.
         setCategorySlug("");
+        clearError("categoryGroup");
+        clearError("categoryItem");
+    }
+
+    function handleCategorySelect(slug: string) {
+        setCategorySlug(slug);
+        clearError("categoryItem");
     }
 
     function handleFilesSelected(event: React.ChangeEvent<HTMLInputElement>) {
         const selected = Array.from(event.target.files ?? []);
-
-        // Ayni dosyayi tekrar secilebilsin diye input degeri temizlenir.
         event.target.value = "";
 
         if (selected.length === 0) {
@@ -276,27 +252,9 @@ export function ProductEntryForm() {
         setImageErrors([]);
 
         const validationErrors = validate();
-
         setErrors(validationErrors);
 
-        if (Object.keys(validationErrors).length > 0) {
-            setFormError(t("addProduct.errForm"));
-            return;
-        }
-
-        // Alt kategori slug'ini /categories listesindeki kategoriye esle;
-        // seed calistirilmamissa kullaniciyi net sekilde yonlendir.
-        const selectedCategory = categories.find(
-            (category) => category.slug === categorySlug,
-        );
-
-        if (selectedCategory === undefined) {
-            const missingErrors: FieldErrors = {
-                ...validationErrors,
-                categoryItem: t("addProduct.errCategoryMissing"),
-            };
-
-            setErrors(missingErrors);
+        if (Object.keys(validationErrors).length > 0 || !selectedOption) {
             setFormError(t("addProduct.errForm"));
             return;
         }
@@ -304,7 +262,6 @@ export function ProductEntryForm() {
         setSubmitting(true);
 
         try {
-            // 1) Gorseller sunucuya yuklenir, URL'leri alinir.
             let imageUrls: string[] = [];
 
             if (imageFiles.length > 0) {
@@ -317,13 +274,19 @@ export function ProductEntryForm() {
                 }
             }
 
-            // 2) Urun girisi gonderilir (ilk gorsel kapak olur).
+            // DB kategorisi yuklenmisse ID gonder; henuz seed edilmemisse slug ile
+            // gonder — backend yerlesik kategoriyi otomatik olusturur.
+            const categoryRef =
+                selectedOption.id !== null
+                    ? { category_id: selectedOption.id }
+                    : { category_slug: selectedOption.slug };
+
             const product = await createCustomerProduct({
                 name: name.trim(),
                 description: description.trim(),
-                price: Number(price.replace(",", ".")),
+                price: parsePrice(price),
                 stock: Number(stock),
-                category_id: selectedCategory.id,
+                ...categoryRef,
                 image_urls: imageUrls,
             });
 
@@ -331,7 +294,7 @@ export function ProductEntryForm() {
                 name: product.name,
                 price: product.price,
                 stock: product.stock,
-                categoryName: selectedCategory.name,
+                categoryName: selectedOption.label,
             });
         } catch (submitError) {
             setFormError(
@@ -371,81 +334,14 @@ export function ProductEntryForm() {
         );
     }
 
-    // Onaya gonderildi ekranı: musteri akisin sonunu net gorur.
     if (submitted) {
         return (
-            <div className="space-y-6">
-                <Notice tone="success">
-                    <p className="font-semibold text-base">
-                        {t("addProduct.successTitle")}
-                    </p>
-                </Notice>
-
-                <div className="rounded-2xl border border-border bg-surface p-6">
-                    <dl className="space-y-4">
-                        <div>
-                            <dt className="text-sm text-foreground-muted">
-                                {t("addProduct.summaryName")}
-                            </dt>
-                            <dd className="mt-1 font-medium">{submitted.name}</dd>
-                        </div>
-
-                        <div>
-                            <dt className="text-sm text-foreground-muted">
-                                {t("addProduct.summaryCategory")}
-                            </dt>
-                            <dd className="mt-1 font-medium">
-                                {submitted.categoryName ??
-                                    t("addProduct.unknownCategory")}
-                            </dd>
-                        </div>
-
-                        <div>
-                            <dt className="text-sm text-foreground-muted">
-                                {t("addProduct.summaryPrice")}
-                            </dt>
-                            <dd className="mt-1 font-medium">
-                                {submitted.price} ₺
-                            </dd>
-                        </div>
-
-                        <div>
-                            <dt className="text-sm text-foreground-muted">
-                                {t("addProduct.summaryStock")}
-                            </dt>
-                            <dd className="mt-1 font-medium">{submitted.stock}</dd>
-                        </div>
-                    </dl>
-                </div>
-
-                <p className="text-sm text-foreground-muted">
-                    {t("addProduct.successDescription")}
-                </p>
-
-                <p className="text-sm text-foreground-muted">
-                    {t("addProduct.successNote")}
-                </p>
-
-                <div className="flex flex-wrap gap-3">
-                    <Link href="/urunlerim">
-                        <Button variant="primary">
-                            {t("addProduct.myProductsCta")}
-                        </Button>
-                    </Link>
-
-                    <Link href="/">
-                        <Button variant="secondary">
-                            {t("addProduct.homeCta")}
-                        </Button>
-                    </Link>
-                </div>
-            </div>
+            <SubmittedProductSummary
+                submitted={submitted}
+                t={t}
+            />
         );
     }
-
-    const selectedGroup = CATEGORY_GROUPS.find(
-        (group) => group.slug === categoryGroupSlug,
-    );
 
     return (
         <form onSubmit={handleSubmit} noValidate className="space-y-6">
@@ -470,7 +366,10 @@ export function ProductEntryForm() {
                     name="name"
                     type="text"
                     value={name}
-                    onChange={(event) => setName(event.target.value)}
+                    onChange={(event) => {
+                        setName(event.target.value);
+                        clearError("name");
+                    }}
                     placeholder={t("addProduct.namePlaceholder")}
                     maxLength={255}
                     aria-invalid={Boolean(errors.name)}
@@ -500,7 +399,10 @@ export function ProductEntryForm() {
                     id="product-description"
                     name="description"
                     value={description}
-                    onChange={(event) => setDescription(event.target.value)}
+                    onChange={(event) => {
+                        setDescription(event.target.value);
+                        clearError("description");
+                    }}
                     placeholder={t("addProduct.descriptionPlaceholder")}
                     rows={5}
                     maxLength={5000}
@@ -520,123 +422,19 @@ export function ProductEntryForm() {
             </div>
 
             {/* Kategori: 2 asama (ana kategori -> aciklamali alt kategori) */}
-            <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
-                {/* 1. Asama: ana kategori */}
-                <p className="text-sm font-semibold">
-                    {t("addProduct.categoryStage1Label")}{" "}
-                    <span className="text-danger-solid">*</span>
-                </p>
+            <CategoryStageSelector
+                groups={categoryGroups}
+                selectedGroup={selectedGroup}
+                selectedGroupSlug={categoryGroupSlug}
+                selectedCategorySlug={categorySlug}
+                groupError={errors.categoryGroup}
+                itemError={errors.categoryItem}
+                onGroupChange={handleGroupChange}
+                onCategorySelect={handleCategorySelect}
+                t={t}
+            />
 
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    {CATEGORY_GROUPS.map((group) => {
-                        const isSelected = group.slug === categoryGroupSlug;
-
-                        return (
-                            <button
-                                key={group.slug}
-                                type="button"
-                                onClick={() => handleGroupChange(group.slug)}
-                                aria-pressed={isSelected}
-                                className={`rounded-xl border p-4 text-left transition ${
-                                    isSelected
-                                        ? "border-primary bg-primary-soft"
-                                        : "border-border bg-surface hover:bg-surface-2"
-                                }`}
-                            >
-                                <span className="flex items-center gap-2 font-semibold">
-                                    <span
-                                        aria-hidden
-                                        className={`inline-block h-2.5 w-2.5 rounded-full ${
-                                            isSelected
-                                                ? "bg-primary"
-                                                : "border border-border-strong bg-surface"
-                                        }`}
-                                    />
-                                    {t(group.labelKey)}
-                                </span>
-
-                                <span className="mt-1.5 block text-sm text-foreground-muted">
-                                    {t(group.helpKey)}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
-
-                {errors.categoryGroup ? (
-                    <p className="mt-2 text-sm text-danger-fg">
-                        {errors.categoryGroup}
-                    </p>
-                ) : null}
-
-                {/* 2. Asama: alt kategori kartlari + aciklamalari */}
-                {selectedGroup ? (
-                    <div
-                        role="radiogroup"
-                        aria-label={t("addProduct.categoryStage2Label")}
-                        className="mt-5"
-                    >
-                        <p className="text-sm font-semibold">
-                            {t("addProduct.categoryStage2Label")}{" "}
-                            <span className="text-danger-solid">*</span>
-                        </p>
-
-                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                            {selectedGroup.options.map((option) => {
-                                const isSelected = option.slug === categorySlug;
-
-                                return (
-                                    <label
-                                        key={option.slug}
-                                        className={`cursor-pointer rounded-xl border p-4 transition ${
-                                            isSelected
-                                                ? "border-primary bg-primary-soft"
-                                                : "border-border bg-surface hover:bg-surface-2"
-                                        }`}
-                                    >
-                                        <span className="flex items-start gap-2">
-                                            <input
-                                                type="radio"
-                                                name="product-category"
-                                                value={option.slug}
-                                                checked={isSelected}
-                                                onChange={() =>
-                                                    setCategorySlug(option.slug)
-                                                }
-                                                className="mt-1 size-4 accent-primary"
-                                            />
-
-                                            <span className="text-sm font-semibold">
-                                                {t(option.nameKey)}
-                                            </span>
-                                        </span>
-
-                                        <span className="mt-2 block text-sm text-foreground-muted">
-                                            {t(option.descriptionKey)}
-                                        </span>
-                                    </label>
-                                );
-                            })}
-                        </div>
-
-                        {errors.categoryItem ? (
-                            <p className="mt-2 text-sm text-danger-fg">
-                                {errors.categoryItem}
-                            </p>
-                        ) : (
-                            <p className="mt-2 text-sm text-foreground-subtle">
-                                {t("addProduct.categoryHelp")}
-                            </p>
-                        )}
-                    </div>
-                ) : (
-                    <p className="mt-4 rounded-xl bg-surface-2 px-4 py-3 text-sm text-foreground-muted">
-                        {t("addProduct.categoryStage2Placeholder")}
-                    </p>
-                )}
-            </div>
-
-            {/* Fiyat + stok: mobilde alt alta, geniste yan yana */}
+            {/* Fiyat + stok */}
             <div className="grid gap-6 sm:grid-cols-2">
                 <div>
                     <label
@@ -655,7 +453,10 @@ export function ProductEntryForm() {
                         step="0.01"
                         min="0.01"
                         value={price}
-                        onChange={(event) => setPrice(event.target.value)}
+                        onChange={(event) => {
+                            setPrice(event.target.value);
+                            clearError("price");
+                        }}
                         placeholder="349.90"
                         aria-invalid={Boolean(errors.price)}
                         className={`w-full px-4 py-2.5 ${fieldErrorClasses(Boolean(errors.price))}`}
@@ -689,7 +490,10 @@ export function ProductEntryForm() {
                         step="1"
                         min="0"
                         value={stock}
-                        onChange={(event) => setStock(event.target.value)}
+                        onChange={(event) => {
+                            setStock(event.target.value);
+                            clearError("stock");
+                        }}
                         aria-invalid={Boolean(errors.stock)}
                         className={`w-full px-4 py-2.5 ${fieldErrorClasses(Boolean(errors.stock))}`}
                     />
@@ -706,7 +510,7 @@ export function ProductEntryForm() {
                 </div>
             </div>
 
-            {/* Urun gorselleri: en fazla 5, telefonda galeriden/dosyadan secim */}
+            {/* Urun gorselleri */}
             <div>
                 <p className="mb-2 block text-sm font-semibold">
                     {t("addProduct.fieldImage")}
@@ -803,6 +607,219 @@ export function ProductEntryForm() {
                 </Button>
             </div>
         </form>
+    );
+}
+
+function CategoryStageSelector({
+    groups,
+    selectedGroup,
+    selectedGroupSlug,
+    selectedCategorySlug,
+    groupError,
+    itemError,
+    onGroupChange,
+    onCategorySelect,
+    t,
+}: {
+    groups: ResolvedCategoryGroup[];
+    selectedGroup: ResolvedCategoryGroup | undefined;
+    selectedGroupSlug: string;
+    selectedCategorySlug: string;
+    groupError?: string;
+    itemError?: string;
+    onGroupChange: (slug: string) => void;
+    onCategorySelect: (slug: string) => void;
+    t: ReturnType<typeof useI18n>["t"];
+}) {
+    return (
+        <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
+            <p className="text-sm font-semibold">
+                {t("addProduct.categoryStage1Label")}{" "}
+                <span className="text-danger-solid">*</span>
+            </p>
+
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {groups.map((group) => {
+                    const isSelected = group.slug === selectedGroupSlug;
+
+                    return (
+                        <button
+                            key={group.slug}
+                            type="button"
+                            onClick={() => onGroupChange(group.slug)}
+                            aria-pressed={isSelected}
+                            className={`rounded-xl border p-4 text-left transition ${
+                                isSelected
+                                    ? "border-primary bg-primary-soft"
+                                    : "border-border bg-surface hover:bg-surface-2"
+                            }`}
+                        >
+                            <span className="flex items-center gap-2 font-semibold">
+                                <span
+                                    aria-hidden
+                                    className={`inline-block h-2.5 w-2.5 rounded-full ${
+                                        isSelected
+                                            ? "bg-primary"
+                                            : "border border-border-strong bg-surface"
+                                    }`}
+                                />
+                                {group.label}
+                            </span>
+
+                            <span className="mt-1.5 block text-sm text-foreground-muted">
+                                {group.help}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+
+            {groupError ? (
+                <p className="mt-2 text-sm text-danger-fg">{groupError}</p>
+            ) : null}
+
+            {selectedGroup ? (
+                <div
+                    role="radiogroup"
+                    aria-label={t("addProduct.categoryStage2Label")}
+                    className="mt-5"
+                >
+                    <p className="text-sm font-semibold">
+                        {t("addProduct.categoryStage2Label")}{" "}
+                        <span className="text-danger-solid">*</span>
+                    </p>
+
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                        {selectedGroup.options.map((option) => {
+                            const isSelected = option.slug === selectedCategorySlug;
+
+                            return (
+                                <label
+                                    key={option.slug}
+                                    className={`cursor-pointer rounded-xl border p-4 transition ${
+                                        isSelected
+                                            ? "border-primary bg-primary-soft"
+                                            : "border-border bg-surface hover:bg-surface-2"
+                                    }`}
+                                >
+                                    <span className="flex items-start gap-2">
+                                        <input
+                                            type="radio"
+                                            name="product-category"
+                                            value={option.slug}
+                                            checked={isSelected}
+                                            onChange={() =>
+                                                onCategorySelect(option.slug)
+                                            }
+                                            className="mt-1 size-4 accent-primary"
+                                        />
+
+                                        <span className="text-sm font-semibold">
+                                            {option.label}
+                                        </span>
+                                    </span>
+
+                                    <span className="mt-2 block text-sm text-foreground-muted">
+                                        {option.description}
+                                    </span>
+                                </label>
+                            );
+                        })}
+                    </div>
+
+                    {itemError ? (
+                        <p className="mt-2 text-sm text-danger-fg">
+                            {itemError}
+                        </p>
+                    ) : (
+                        <p className="mt-2 text-sm text-foreground-subtle">
+                            {t("addProduct.categoryHelp")}
+                        </p>
+                    )}
+                </div>
+            ) : (
+                <p className="mt-4 rounded-xl bg-surface-2 px-4 py-3 text-sm text-foreground-muted">
+                    {t("addProduct.categoryStage2Placeholder")}
+                </p>
+            )}
+        </div>
+    );
+}
+
+function SubmittedProductSummary({
+    submitted,
+    t,
+}: {
+    submitted: SubmittedProduct;
+    t: ReturnType<typeof useI18n>["t"];
+}) {
+    return (
+        <div className="space-y-6">
+            <Notice tone="success">
+                <p className="text-base font-semibold">
+                    {t("addProduct.successTitle")}
+                </p>
+            </Notice>
+
+            <div className="rounded-2xl border border-border bg-surface p-6">
+                <dl className="space-y-4">
+                    <div>
+                        <dt className="text-sm text-foreground-muted">
+                            {t("addProduct.summaryName")}
+                        </dt>
+                        <dd className="mt-1 font-medium">{submitted.name}</dd>
+                    </div>
+
+                    <div>
+                        <dt className="text-sm text-foreground-muted">
+                            {t("addProduct.summaryCategory")}
+                        </dt>
+                        <dd className="mt-1 font-medium">
+                            {submitted.categoryName ??
+                                t("addProduct.unknownCategory")}
+                        </dd>
+                    </div>
+
+                    <div>
+                        <dt className="text-sm text-foreground-muted">
+                            {t("addProduct.summaryPrice")}
+                        </dt>
+                        <dd className="mt-1 font-medium">
+                            {submitted.price} ₺
+                        </dd>
+                    </div>
+
+                    <div>
+                        <dt className="text-sm text-foreground-muted">
+                            {t("addProduct.summaryStock")}
+                        </dt>
+                        <dd className="mt-1 font-medium">{submitted.stock}</dd>
+                    </div>
+                </dl>
+            </div>
+
+            <p className="text-sm text-foreground-muted">
+                {t("addProduct.successDescription")}
+            </p>
+
+            <p className="text-sm text-foreground-muted">
+                {t("addProduct.successNote")}
+            </p>
+
+            <div className="flex flex-wrap gap-3">
+                <Link href="/urunlerim">
+                    <Button variant="primary">
+                        {t("addProduct.myProductsCta")}
+                    </Button>
+                </Link>
+
+                <Link href="/">
+                    <Button variant="secondary">
+                        {t("addProduct.homeCta")}
+                    </Button>
+                </Link>
+            </div>
+        </div>
     );
 }
 
