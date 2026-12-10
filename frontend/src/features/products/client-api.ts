@@ -73,3 +73,35 @@ export async function createCustomerProduct(
 export async function getMyProductSubmissions(): Promise<Product[]> {
     return apiFetch<Product[]>("/products/submissions");
 }
+
+/**
+ * Kullanıcının kendi ürününü satışa açar veya satıştan kaldırır.
+ */
+export async function setMyProductActive(
+    productId: number,
+    isActive: boolean
+): Promise<Product> {
+    return apiFetch<Product>(
+        `/products/submissions/${productId}/active`,
+        {
+            method: "PATCH",
+            body: JSON.stringify({
+                is_active: isActive,
+            }),
+        }
+    );
+}
+
+/**
+ * Kullanıcının kendi ürününü kalıcı olarak siler.
+ */
+export async function deleteMyProductSubmission(
+    productId: number,
+): Promise<void> {
+    return apiFetch<void>(
+        `/products/submissions/${productId}`,
+        {
+            method: "DELETE",
+        },
+    );
+}

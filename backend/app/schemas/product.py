@@ -90,3 +90,5 @@ class ProductResponse(BaseModel):
     )
 
 
+class ProductActiveUpdate(BaseModel):
+    is_active: bool

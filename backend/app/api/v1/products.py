@@ -15,6 +15,7 @@ from app.schemas.product import (
     CustomerProductCreate,
     ProductCreate,
     ProductResponse,
+    ProductActiveUpdate,
 )
 from app.services.category_catalog import resolve_customer_category
 from app.services.search_text import (
@@ -77,11 +78,22 @@ def autoapprove_pending_products(db: Session) -> int:
     return result.rowcount or 0
 
 
-_TR_CHAR_MAP = str.maketrans({
-    "ı": "i", "İ": "i", "ş": "s", "Ş": "s",
-    "ğ": "g", "Ğ": "g", "ü": "u", "Ü": "u",
-    "ö": "o", "Ö": "o", "ç": "c", "Ç": "c",
-})
+_TR_CHAR_MAP = str.maketrans(
+    {
+        "ı": "i",
+        "İ": "i",
+        "ş": "s",
+        "Ş": "s",
+        "ğ": "g",
+        "Ğ": "g",
+        "ü": "u",
+        "Ü": "u",
+        "ö": "o",
+        "Ö": "o",
+        "ç": "c",
+        "Ç": "c",
+    }
+)
 
 
 def _slugify(value: str) -> str:
@@ -216,7 +228,10 @@ def create_product(
             detail="Category not found",
         )
 
-    if product_data.brand_id is not None and db.get(Brand, product_data.brand_id) is None:
+    if (
+        product_data.brand_id is not None
+        and db.get(Brand, product_data.brand_id) is None
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Brand not found",
@@ -282,12 +297,15 @@ def create_customer_product(
 
     data, category = _validate_customer_product(db, data)
 
-    pending_count = db.scalar(
-        select(func.count(Product.id)).where(
-            Product.owner_user_id == current_user.id,
-            Product.status == Product.STATUS_PENDING,
+    pending_count = (
+        db.scalar(
+            select(func.count(Product.id)).where(
+                Product.owner_user_id == current_user.id,
+                Product.status == Product.STATUS_PENDING,
+            )
         )
-    ) or 0
+        or 0
+    )
 
     if pending_count >= MAX_PENDING_PER_USER:
         raise HTTPException(
@@ -319,9 +337,9 @@ def create_customer_product(
 
     # Gorseller: kapak (ilk) gorsel is_primary=True, kalanlari sort_order ile
     # eklenir. _validate_customer_product zaten limit/bicim kontrolu yapti.
-    submitted_image_urls = (
-        [data.image_url] if data.image_url else []
-    ) + list(data.image_urls)
+    submitted_image_urls = ([data.image_url] if data.image_url else []) + list(
+        data.image_urls
+    )
 
     for sort_order, image_url_value in enumerate(submitted_image_urls):
         product.images.append(
@@ -368,6 +386,81 @@ def list_my_products(
     ).all()
 
     return products
+
+
+@router.patch(
+    "/submissions/{product_id}/active",
+    response_model=ProductResponse,
+)
+def update_my_product_active(
+    product_id: int,
+    data: ProductActiveUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Kullanıcının kendi ürününü satışa açar veya satıştan kaldırır."""
+
+    product = db.scalar(
+        select(Product).where(
+            Product.id == product_id,
+            Product.owner_user_id == current_user.id,
+        )
+    )
+
+    if product is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ürün bulunamadı.",
+        )
+
+    if product.status != Product.STATUS_APPROVED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Yalnızca onaylanmış ürünlerin satış durumu değiştirilebilir.",
+        )
+
+    if data.is_active and product.stock <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Stokta bulunmayan ürün satışa açılamaz.",
+        )
+
+    product.is_active = data.is_active
+
+    db.commit()
+    db.refresh(product)
+
+    return product
+
+
+@router.delete(
+    "/submissions/{product_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_my_product(
+    product_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Kullanıcının kendi ürününü siler."""
+
+    product = db.scalar(
+        select(Product).where(
+            Product.id == product_id,
+            Product.owner_user_id == current_user.id,
+        )
+    )
+
+    if product is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ürün bulunamadı.",
+        )
+
+    db.delete(product)
+    db.commit()
+
+    return None
 
 
 @router.get(
@@ -427,15 +520,56 @@ def list_products(
             )
         )
 
-    products = db.scalars(
-        query.offset(offset).limit(limit)
-    ).all()
+    products = db.scalars(query.offset(offset).limit(limit)).all()
 
     # Toplam kayit sayisi: istemci tarafindaki sayfalama icin X-Total-Count.
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     response.headers["X-Total-Count"] = str(total or 0)
 
     return products
+
+
+@router.patch(
+    "/submissions/{product_id}/active",
+    response_model=ProductResponse,
+)
+def update_my_product_active(
+    product_id: int,
+    payload: ProductActiveUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    product = db.scalar(
+        select(Product).where(
+            Product.id == product_id,
+            Product.owner_user_id == current_user.id,
+        )
+    )
+
+    if not product:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ürün bulunamadı.",
+        )
+
+    if product.status != "approved":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Yalnızca onaylanmış ürünlerin satış durumu değiştirilebilir.",
+        )
+
+    if payload.is_active and product.stock <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Stokta bulunmayan ürün yeniden satışa açılamaz.",
+        )
+
+    product.is_active = payload.is_active
+
+    db.commit()
+    db.refresh(product)
+
+    return product
 
 
 @router.get(
